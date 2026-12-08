@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 
@@ -20,11 +20,19 @@ function findPiPackage() {
   return join(execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim(), "@earendil-works/pi-coding-agent");
 }
 
-const { loadExtensions } = await import(pathToFileURL(join(findPiPackage(), "dist/core/extensions/loader.js")).href);
+const packageDir = findPiPackage();
+const { loadExtensions } = await import(pathToFileURL(join(packageDir, "dist/core/extensions/loader.js")).href);
+const { createEditTool } = await import(pathToFileURL(join(packageDir, "dist/core/tools/edit.js")).href);
+const {
+  createAgentSession, createCodemodeExtension, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager,
+} = await import(pathToFileURL(join(packageDir, "dist/index.js")).href);
+const { createAssistantMessageEventStream } = await import(pathToFileURL(join(packageDir, "../pi-ai/dist/index.js")).href);
 
-async function setup(t) {
-  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "comment-cleanup-test-")));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+async function setup(t, subdir = "") {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "comment-cleanup-test-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cwd = join(root, subdir);
+  mkdirSync(cwd, { recursive: true });
   const loaded = await loadExtensions([join(here, "index.ts")], cwd);
   assert.deepEqual(loaded.errors, []);
   const extension = loaded.extensions[0];
@@ -37,12 +45,24 @@ async function setup(t) {
     return result;
   };
   const put = (file, content) => {
-    mkdirSync(dirname(join(cwd, file)), { recursive: true });
-    writeFileSync(join(cwd, file), content);
+    const path = resolve(cwd, file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content);
   };
 
   return {
     extension,
+    put,
+    async beginEdit(path, edits) {
+      const toolCallId = `call-${++calls}`;
+      const input = { path, edits };
+      const event = { toolName: "edit", toolCallId, input };
+      await emit("tool_call", event);
+      return async () => {
+        const result = await createEditTool(cwd).execute(toolCallId, input);
+        return () => emit("tool_result", { ...event, ...result, isError: false });
+      };
+    },
     startRun: async () => {
       const sections = {};
       await emit("before_agent_start", { messageType: "user", prompt: "work", systemPromptOptions: { sections } });
@@ -55,7 +75,7 @@ async function setup(t) {
     change: async (file, before, after, { toolName = "edit", isError = false } = {}) => {
       if (before !== null) put(file, before);
       const toolCallId = `call-${++calls}`;
-      const input = { path: file };
+      const input = toolName === "write" ? { path: file, content: after } : { path: file };
       await emit("tool_call", { toolName, toolCallId, input });
       if (!isError) put(file, after);
       const original = [{ type: "text", text: isError ? "Edit failed." : `Successfully replaced 1 block(s) in ${file}.` }];
@@ -89,9 +109,7 @@ test("appends the comments the edit added to the tool result and keeps the origi
 
   assert.deepEqual(patch.content[0], { type: "text", text: "Successfully replaced 1 block(s) in src/user.ts." });
   const notice = noticeOf(patch);
-  assert.match(notice, /^\[comment-cleanup\]/);
-  assert.match(notice, /<comment_rules>/);
-  assert.match(notice, /사용자에게 알리지 말고/);
+  assert.equal(notice.split("\n")[0], "[comment-cleanup] 새 주석 1개 · <comment_rules> 확인");
   assert.match(notice, /src\/user\.ts\n\s+1: \/\/ 사용자 조회/);
 });
 
@@ -174,7 +192,7 @@ test("does not read this extension's own source as comments", async (t) => {
   await h.startRun();
   const source = readFileSync(join(here, "index.ts"), "utf8");
   const notice = noticeOf(await h.change("copy.ts", "", source, { toolName: "write" }));
-  assert.match(notice, /새로 생긴 주석 [1-9]\d?개/);
+  assert.match(notice, /새 주석 [1-9]\d?개/);
   assert.doesNotMatch(notice, /const MAX_LISTED/);
 });
 
@@ -231,6 +249,125 @@ test("starts each run from the files as they are, so comments from earlier runs 
 
   await h.startRun();
   assert.equal(await h.change("a.ts", null, "// 사용자 조회\nrun();\nrun();\n"), undefined);
+});
+
+test("skips a temporary script outside the working directory", async (t) => {
+  const h = await setup(t);
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "comment-cleanup-external-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  await h.startRun();
+  assert.equal(await h.change(join(dir, "trace.py"), null, "# noise\nprint(1)\n", { toolName: "write" }), undefined);
+});
+
+test("keeps sibling SQL files within the same repository in scope", async (t) => {
+  const h = await setup(t, "shopl");
+  h.put("../.git/HEAD", "ref: refs/heads/main\n");
+  await h.startRun();
+  const patch = await h.change("../sql/V1.sql", null, "-- SQL note\nSELECT 1;\n", { toolName: "write" });
+  assert.match(noticeOf(patch), /V1\.sql\n\s+1: -- SQL note/);
+});
+
+test("reports the same text again if it was removed and later reintroduced", async (t) => {
+  const h = await setup(t);
+  await h.startRun();
+  noticeOf(await h.change("a.kt", "val a = 1\nval b = 2\n", "// note\nval a = 1\nval b = 2\n"));
+  assert.equal(await h.change("a.kt", null, "val a = 1\nval b = 2\n"), undefined);
+  assert.match(noticeOf(await h.change("a.kt", null, "val a = 1\n// note\nval b = 2\n")), /2: \/\/ note/);
+});
+
+test("does not attribute an intervening shell change to the next edit", async (t) => {
+  const h = await setup(t);
+  await h.startRun();
+  assert.equal(await h.change("a.kt", "val a = 1\n", "val a = 2\n"), undefined);
+  h.put("a.kt", "// from shell\nval a = 2\n");
+  const exec = await h.beginEdit("a.kt", [{ oldText: "val a = 2", newText: "val a = 3" }]);
+  assert.equal(await (await exec())(), undefined);
+});
+
+test("uses each edit patch to attribute concurrently preflighted changes", async (t) => {
+  const h = await setup(t);
+  await h.startRun();
+  h.put("a.kt", "val a = 1\nval b = 2\n");
+  const a = await h.beginEdit("a.kt", [{ oldText: "val a = 1", newText: "val a = 1 // first" }]);
+  const b = await h.beginEdit("a.kt", [{ oldText: "val b = 2", newText: "val b = 2 // second" }]);
+  const finishA = await a();
+  const finishB = await b();
+  const noticeB = noticeOf(await finishB());
+  const noticeA = noticeOf(await finishA());
+  assert.match(noticeA, /1: \/\/ first/);
+  assert.doesNotMatch(noticeA, /second/);
+  assert.match(noticeB, /2: \/\/ second/);
+  assert.doesNotMatch(noticeB, /first/);
+});
+
+test("does not mistake an existing identical comment for the inserted copy in a patch", async (t) => {
+  const h = await setup(t);
+  await h.startRun();
+  h.put("a.kt", "val a = 1\nval b = 2 // same\n");
+  const exec = await h.beginEdit("a.kt", [{ oldText: "val a = 1", newText: "val a = 1 // same" }]);
+  const notice = noticeOf(await (await exec())());
+  assert.match(notice, /1: \/\/ same/);
+  assert.doesNotMatch(notice, /2: \/\/ same/);
+});
+
+test("delivers both inline notices from parallel codemode edits without another response", async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "comment-cleanup-session-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const agentDir = join(cwd, "agent");
+  mkdirSync(agentDir);
+  writeFileSync(join(cwd, "a.kt"), "val a = 1\n");
+  writeFileSync(join(cwd, "b.kt"), "val b = 2\n");
+  const settingsManager = SettingsManager.inMemory({});
+  const resourceLoader = new DefaultResourceLoader({
+    cwd, agentDir, settingsManager, noExtensions: true, noSkills: true, noContextFiles: true,
+    additionalExtensionPaths: [join(here, "index.ts")],
+    extensionFactories: [createCodemodeExtension({ mode: "on" })],
+  });
+  await resourceLoader.reload();
+  const modelRuntime = await ModelRuntime.create({ authPath: join(agentDir, "auth.json"), refreshOnCreate: false });
+  await modelRuntime.setRuntimeApiKey("openai", "offline-test");
+  const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  const model = {
+    id: "offline-test", name: "Offline test", provider: "openai", api: "openai-completions",
+    baseUrl: "http://127.0.0.1:1", reasoning: false, input: ["text"], cost,
+    contextWindow: 128000, maxTokens: 4096,
+  };
+  const { session } = await createAgentSession({
+    cwd, agentDir, settingsManager, resourceLoader, model, modelRuntime, tools: ["codemode", "edit"],
+    sessionManager: SessionManager.inMemory(cwd),
+  });
+  try {
+    await session.bindExtensions({});
+    let responses = 0;
+    let output;
+    session.agent.streamFunction = (_model, context) => {
+      const stopReason = ++responses === 1 ? "toolUse" : "stop";
+      if (responses === 2) {
+        output = context.messages.findLast((m) => m.role === "toolResult")?.content.map((block) => block.text).join("\n");
+      }
+      const edits = ["a", "b"].map((name, i) => ({
+        path: `${name}.kt`, edits: [{ oldText: `val ${name} = ${i + 1}`, newText: `val ${name} = ${i + 1} // note ${name}` }],
+      }));
+      const content = responses === 1 ? [{
+        type: "toolCall", id: "parallel-edits", name: "codemode",
+        arguments: { code: `for (const result of await Promise.all(${JSON.stringify(edits)}.map((edit) => tools.edit(edit)))) text(result);` },
+      }] : [{ type: "text", text: "Done" }];
+      const stream = createAssistantMessageEventStream();
+      stream.push({ type: "done", reason: stopReason, message: {
+        role: "assistant", content, api: model.api, provider: model.provider, model: model.id,
+        usage: { ...cost, totalTokens: 0, cost: { ...cost, total: 0 } }, stopReason, timestamp: Date.now(),
+      } });
+      stream.end();
+      return stream;
+    };
+    await session.prompt("Run two parallel edits.");
+    assert.equal(responses, 2);
+    assert.match(output, /a\.kt\n\s+1: \/\/ note a/);
+    assert.match(output, /b\.kt\n\s+1: \/\/ note b/);
+    assert.equal(output.match(/\[comment-cleanup\] 새 주석 1개/g)?.length, 2);
+  } finally {
+    session.dispose();
+  }
 });
 
 test("lists at most 40 comments and counts the rest", async (t) => {

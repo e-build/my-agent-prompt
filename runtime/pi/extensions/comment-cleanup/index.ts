@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, extname, join, relative, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -17,9 +17,9 @@ interface Comment {
 	text: string;
 }
 
-interface TrackedFile {
-	baseline: Map<string, number>;
-	reported: Map<string, number>;
+interface CommentPatch {
+	added: Map<number, string>;
+	removed: Map<number, string>;
 }
 
 const C_STYLE: Syntax = { line: "//", blocks: [["/*", "*/"]], strings: ['"""', '"', "'", "`"] };
@@ -53,6 +53,13 @@ const BLOCK_DECORATION = /^[*/'"]+$/;
 const MAX_LISTED = 40;
 
 const rulesPath = join(dirname(fileURLToPath(import.meta.url)), "rules.md");
+const tempRoots = new Set([tmpdir(), "/tmp", "/var/tmp"].flatMap((path) => {
+	try {
+		return [resolve(path), realpathSync(path)];
+	} catch {
+		return [resolve(path)];
+	}
+}));
 
 function stringEnd(source: string, start: number, quote: string): number {
 	const multiline = quote.length > 1 || quote === "`";
@@ -117,11 +124,11 @@ function syntaxOf(file: string): Syntax | undefined {
 	return SYNTAX_BY_EXTENSION.get(extname(file).slice(1).toLowerCase());
 }
 
-function commentsIn(file: string, syntax: Syntax): Comment[] {
+function readSource(file: string): string {
 	try {
-		return findComments(readFileSync(file, "utf8"), syntax);
+		return readFileSync(file, "utf8");
 	} catch {
-		return [];
+		return "";
 	}
 }
 
@@ -131,9 +138,51 @@ function resolveToolPath(path: string, cwd: string): string {
 	return resolve(cwd, cleaned);
 }
 
+function isWithin(file: string, root: string): boolean {
+	const path = relative(root, file);
+	return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+}
+
+function isExternalTemp(file: string, cwd: string): boolean {
+	if (![...tempRoots].some((root) => isWithin(file, root))) return false;
+	if (isWithin(file, cwd)) return false;
+	for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+		if (existsSync(join(dir, ".git"))) return !isWithin(file, dir);
+		if (dirname(dir) === dir) return true;
+	}
+}
+
 function displayPath(file: string, cwd: string): string {
-	const fromCwd = relative(cwd, file);
-	return fromCwd.startsWith("..") ? file : fromCwd;
+	return isWithin(file, cwd) ? relative(cwd, file) : file;
+}
+
+function patchLines(patch: string): CommentPatch {
+	const added = new Map<number, string>();
+	const removed = new Map<number, string>();
+	let before = 0;
+	let after = 0;
+	let inHunk = false;
+	for (const line of patch.split("\n")) {
+		const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+		if (hunk) {
+			before = Number(hunk[1]);
+			after = Number(hunk[2]);
+			inHunk = true;
+		} else if (inHunk) {
+			if (line[0] === "+") added.set(after++, line.slice(1).trimEnd());
+			if (line[0] === "-") removed.set(before++, line.slice(1).trimEnd());
+			if (line[0] === " ") {
+				before++;
+				after++;
+			}
+		}
+	}
+	return { added, removed };
+}
+
+function commentsOnPatchLines(comments: Comment[], source: string, changed: Map<number, string>): Comment[] {
+	const lines = source.split("\n");
+	return comments.filter(({ line }) => changed.has(line) && changed.get(line) === lines[line - 1]?.trimEnd());
 }
 
 function countTexts(comments: Comment[]): Map<string, number> {
@@ -142,11 +191,13 @@ function countTexts(comments: Comment[]): Map<string, number> {
 	return counts;
 }
 
-function unknownComments(comments: Comment[], tracked: TrackedFile): Comment[] {
-	const remaining = new Map(tracked.baseline);
-	for (const [text, count] of tracked.reported) remaining.set(text, (remaining.get(text) ?? 0) + count);
-	const usesGivenWhenThen = [...tracked.baseline.keys()].some((text) => GIVEN_WHEN_THEN.test(text));
-	return comments.filter((comment) => {
+function newComments(before: string, after: string, syntax: Syntax, patch?: CommentPatch): Comment[] {
+	const existing = findComments(before, syntax);
+	const current = findComments(after, syntax);
+	const remaining = countTexts(patch ? commentsOnPatchLines(existing, before, patch.removed) : existing);
+	const usesGivenWhenThen = existing.some(({ text }) => GIVEN_WHEN_THEN.test(text));
+	const candidates = patch ? commentsOnPatchLines(current, after, patch.added) : current;
+	return candidates.filter((comment) => {
 		const unmatched = remaining.get(comment.text) ?? 0;
 		if (unmatched > 0) {
 			remaining.set(comment.text, unmatched - 1);
@@ -161,17 +212,17 @@ function buildNotice(path: string, comments: Comment[]): string {
 	const shown = comments.slice(0, MAX_LISTED);
 	const omitted = comments.length - shown.length;
 	return [
-		`[comment-cleanup] 이 수정으로 새로 생긴 주석 ${comments.length}개. 시스템 프롬프트의 <comment_rules>에 어긋나는 것만 지우거나 줄이고, 맞는 것은 그대로 둔다. 주석만 고치고 다른 코드는 바꾸지 않는다. 이 확인과 정리는 사용자에게 알리지 말고 하던 작업을 이어 간다.`,
+		`[comment-cleanup] 새 주석 ${comments.length}개 · <comment_rules> 확인`,
 		[path, ...shown.map((comment) => `  ${comment.line}: ${comment.text}`)].join("\n"),
-		...(omitted > 0 ? [`그 외 ${omitted}개는 목록에서 생략했다. 같은 파일의 나머지 새 주석도 같은 기준으로 확인한다.`] : []),
+		...(omitted > 0 ? [`그 외 ${omitted}개 생략 · 같은 기준으로 확인`] : []),
 	].join("\n\n");
 }
 
 export default function (pi: ExtensionAPI) {
-	const tracked = new Map<string, TrackedFile>();
+	const pending = new Map<string, string>();
 
 	pi.on("before_agent_start", (event) => {
-		tracked.clear();
+		pending.clear();
 		event.systemPromptOptions.sections.comment_rules = readFileSync(rulesPath, "utf8").trim();
 	});
 
@@ -180,24 +231,26 @@ export default function (pi: ExtensionAPI) {
 		const path = (event.input as { path?: unknown }).path;
 		if (typeof path !== "string") return;
 		const file = resolveToolPath(path, ctx.cwd);
-		const syntax = syntaxOf(file);
-		if (!syntax || tracked.has(file)) return;
-		tracked.set(file, { baseline: countTexts(commentsIn(file, syntax)), reported: new Map() });
+		if (!syntaxOf(file) || isExternalTemp(file, ctx.cwd)) return;
+		pending.set(event.toolCallId, readSource(file));
 	});
 
 	pi.on("tool_result", (event, ctx) => {
-		if (event.isError || (event.toolName !== "edit" && event.toolName !== "write")) return;
+		const before = pending.get(event.toolCallId);
+		pending.delete(event.toolCallId);
+		if (before === undefined || event.isError || (event.toolName !== "edit" && event.toolName !== "write")) return;
 		const path = event.input.path;
 		if (typeof path !== "string") return;
 		const file = resolveToolPath(path, ctx.cwd);
 		const syntax = syntaxOf(file);
-		const state = tracked.get(file);
-		if (!syntax || !state) return;
+		if (!syntax) return;
 
-		const comments = unknownComments(commentsIn(file, syntax), state);
+		const details = event.details as { patch?: unknown } | undefined;
+		const patch = event.toolName === "edit" && typeof details?.patch === "string" ? patchLines(details.patch) : undefined;
+		if (patch?.added.size === 0) return;
+		const after = event.toolName === "write" && typeof event.input.content === "string" ? event.input.content : readSource(file);
+		const comments = newComments(before, after, syntax, patch);
 		if (comments.length === 0) return;
-		// Each comment is raised once, so a comment the agent decided to keep is not raised again on later edits.
-		for (const comment of comments) state.reported.set(comment.text, (state.reported.get(comment.text) ?? 0) + 1);
 		return {
 			content: [...event.content, { type: "text", text: buildNotice(displayPath(file, ctx.cwd), comments) }],
 		};
