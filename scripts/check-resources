@@ -52,17 +52,6 @@ for f in "$ROOT/adapters/pi/commands/"*.md; do
   fi
 done
 
-# OpenCode adapters
-for f in "$ROOT/adapters/opencode/commands/"*.md; do
-  [[ -f "$f" ]] || continue
-  base="$(basename "$f" .md)"
-  if [[ -f "$ROOT/resources/commands/${base}.md" ]]; then
-    ok "opencode/$base → resources/commands/$base.md"
-  else
-    fail "opencode/$base → resources/commands/${base}.md NOT FOUND"
-  fi
-done
-
 # --- 2. zz-workflow bodies reference correct template path ---
 echo ""
 echo "2. Workflow template references"

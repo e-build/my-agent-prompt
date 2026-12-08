@@ -9,7 +9,7 @@
 
 ## 관리 대상
 
-Pi·OpenCode·Claude Code·Codex가 공유하는 프롬프트 자원 관리 저장소.
+Pi·Claude Code·Codex가 공유하는 프롬프트 자원 관리 저장소.
 
 | 대상 | 기준 위치 | 관리 방식 |
 |------|-----------|-----------|
@@ -36,11 +36,10 @@ python3 scripts/sync-external-skills --update diagram-design
 
 # 도구별 자원 설치 (외부 스킬 설치·갱신은 수행하지 않음)
 bash scripts/install-pi --restore --copy-config
-bash scripts/install-opencode
 ```
 
 - 외부 원본을 이 저장소에 복사하지 않음. 브랜치 추적 및 필요할 때만 수동 업데이트.
-- Pi·OpenCode는 공유 스킬 위치 사용. Claude Code는 별도 브릿지 링크 제공.
+- Pi는 공유 스킬 위치 사용. Claude Code는 별도 브릿지 링크 제공.
 - Codex 스킬 설치 및 upstream 플러그인·에이전트 등록은 자동화 대상 아님.
 - 스킬 설치와 실제 런타임 호환성은 별도 검증 필요.
 - 상세 경로·옵션·충돌 처리 기준은 [외부 스킬 관리](resources/external-skills.md) 참고.

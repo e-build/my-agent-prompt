@@ -7,7 +7,7 @@ Pi 전용 확장. 로컬 CLIProxyAPI(`router-for-me/CLIProxyAPI`) 인스턴스�
 
 ## 동작 흐름
 
-1. `loadConfig()` — `~/.config/opencode/cliproxyapi-sync-config.jsonc` 로드
+1. `loadConfig()` — `~/.pi/agent/cliproxyapi-sync-config.jsonc` 로드
 2. `fetchModels()` — `GET /v1/models` 로 모델 목록/owner 확보
 3. `fetchCodexContextWindows()` — `GET /v1/models?client_version=1` 로 `slug → context_window` 맵 구성
 4. `fetchModelsDevMetadataByOwner()` — image/tool capability 보강(models.dev)
@@ -46,7 +46,7 @@ maxTokens = models.dev limit.output   // limit.output 없으면 16384
 
 ## 설정
 
-`~/.config/opencode/cliproxyapi-sync-config.jsonc`:
+`~/.pi/agent/cliproxyapi-sync-config.jsonc`:
 
 ```jsonc
 {

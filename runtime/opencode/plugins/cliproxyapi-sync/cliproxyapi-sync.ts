@@ -1,1 +1,0 @@
-export { CliproxyapiSyncPlugin } from "./core"

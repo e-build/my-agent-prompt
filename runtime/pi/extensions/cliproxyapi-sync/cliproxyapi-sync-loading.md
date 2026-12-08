@@ -82,7 +82,7 @@ sequenceDiagram
     Note over pi,Ext: pi는 이 Promise가 resolve될 때까지<br/>session_start를 발행하지 않음
 
     %% 1. 설정 로드
-    Ext->>Cfg: readFile(~/.config/opencode/cliproxyapi-sync-config.jsonc)
+    Ext->>Cfg: readFile(~/.pi/agent/cliproxyapi-sync-config.jsonc)
     Note over Ext,Cfg: CLIPROXYAPI_SYNC_CONFIG 환경변수로<br/>경로 재정의 가능
 
     alt 파일 존재
@@ -218,7 +218,7 @@ sequenceDiagram
 | **로더** | [jiti](https://github.com/unjs/jiti) — 컴파일 없이 TypeScript 직접 실행 |
 | **factory 타입** | `async function` — pi가 `await`하여 완료 보장 |
 | **block 지점** | factory resolve 전까지 `session_start` 발행 안 됨 |
-| **설정 파일** | `~/.config/opencode/cliproxyapi-sync-config.jsonc` (JSONC, 주석 허용) |
+| **설정 파일** | `~/.pi/agent/cliproxyapi-sync-config.jsonc` (JSONC, 주석 허용) |
 | **설정 미존재 시** | DEFAULT_CONFIG(`localhost:8317`)로 fallback, 오류 없이 진행 |
 | **models.dev 실패 시** | warning만 출력, 모달리티 없이 나머지 동기화 계속 진행 |
 | **proxy 서버 실패 시** | `console.warn` 후 factory resolve — pi는 계속 시작 |

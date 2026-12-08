@@ -122,7 +122,7 @@ const DEFAULT_CONFIG: CliproxyapiConfig = {
   lmStudioBaseURL: "http://127.0.0.1:1234",
 };
 
-const DEFAULT_CONFIG_PATH = join(homedir(), ".config/opencode/cliproxyapi-sync-config.jsonc");
+const DEFAULT_CONFIG_PATH = join(homedir(), ".pi/agent/cliproxyapi-sync-config.jsonc");
 const SUPPORTED_MODALITIES = new Set<ManagedModelModality>(["text", "audio", "image", "video", "pdf"]);
 const DEFAULT_CONTEXT_WINDOW = 128000;
 // Used only when models.dev has no output limit for the model.

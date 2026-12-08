@@ -30,9 +30,8 @@ user. Never ask questions through regular text output.
 
 ### Generate and validate inline
 
-OpenCode-based variants of this skill spawn separate generator and validator
-subagents. **Do not do that here.** Writing one Markdown file does not justify
-two subagents. Do the interview, write the file directly with `write`, validate
+**Do not** spawn separate generator and validator subagents. Writing one
+Markdown file does not justify two subagents. Do the interview, write the file directly with `write`, validate
 it yourself, and present it. Keep it to a single pass.
 
 ---
@@ -53,7 +52,7 @@ Read the reference once so you cite the current spec:
       the template body to call the `subagent` tool.
     - Arguments are positional: `$1`, `$2`, ... ; `$@` / `$ARGUMENTS` for all
       joined; `${1:-default}` and `${@:N}` / `${@:N:L}` slicing. There are no
-      named `$VARIABLE` prompts like OpenCode's — emulate naming through
+      named `$VARIABLE` prompts — emulate naming through
       `argument-hint` and comments in the body.
     - Locations: project `.pi/prompts/*.md`, global `~/.pi/agent/prompts/*.md`,
       packages, settings `prompts` array, or `--prompt-template`.

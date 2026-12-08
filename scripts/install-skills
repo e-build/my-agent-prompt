@@ -8,12 +8,12 @@ set -euo pipefail
 # See resources/external-skills.md for management and later-session requests.
 #
 # Tool support for ~/.agents/skills/:
-#   Pi, OpenCode        — native support, no bridge needed
+#   Pi                 — native support, no bridge needed
 #   Claude Code         — reads ~/.claude/skills/ only → bridge symlinks
 #   Codex               — reads ~/.codex/skills/ (not automated yet)
 #
 # Also migrates legacy per-tool skill links that pointed directly into this
-# repo (~/.pi/agent/skills/, ~/.config/opencode/skills/) so each skill is
+# repo (~/.pi/agent/skills/) so each skill is
 # discovered exactly once via the standard location.
 #
 # Usage:
@@ -84,10 +84,10 @@ if [[ "$BRIDGE_CLAUDE" == "1" && -d "$HOME/.claude" ]]; then
 fi
 
 # 3. Migrate legacy per-tool links that pointed into this repo.
-#    Pi and OpenCode read ~/.agents/skills/ natively, so per-tool copies
+#    Pi reads ~/.agents/skills/ natively, so per-tool copies
 #    only cause duplicate discovery / name-collision warnings.
 migrated=0
-for dir in "$HOME/.pi/agent/skills" "$HOME/.config/opencode/skills"; do
+for dir in "$HOME/.pi/agent/skills"; do
   [[ -d "$dir" ]] || continue
   for link in "$dir"/*; do
     [[ -L "$link" ]] || continue
@@ -102,5 +102,5 @@ done
 
 echo ""
 echo "✅ Skills install complete."
-echo "   Pi / OpenCode read $AGENTS_SKILLS_DIR natively."
+echo "   Pi reads $AGENTS_SKILLS_DIR natively."
 echo "   Codex needs manual links in ~/.codex/skills/ (see scripts/install-codex)."
