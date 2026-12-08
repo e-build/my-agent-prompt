@@ -1,20 +1,18 @@
 {
   "theme": "dracula",
-  "lastChangelogVersion": "0.79.9",
-  "defaultProvider": "openai-codex",
-  "defaultModel": "gpt-5.4",
+  "defaultProvider": "cp-anthropic",
+  "defaultModel": "anthropic/claude-opus-5-5",
   "defaultThinkingLevel": "medium",
   "hideThinkingBlock": false,
   "packages": [
-    "npm:pi-markdown-preview",
     "npm:pi-web-access",
-    "npm:pi-superpowers-plus",
-    "npm:pi-rtk-optimizer",
-    "npm:@juicesharp/rpiv-btw",
     "npm:context-mode",
     "npm:@juicesharp/rpiv-ask-user-question",
-    "npm:@juicesharp/rpiv-todo",
-    "npm:pi-mcp-adapter"
+    "npm:@ff-labs/pi-fff",
+    "npm:@narumitw/pi-goal",
+    "npm:@plannotator/pi-extension"
   ],
-  "showHardwareCursor": true
+  "showHardwareCursor": true,
+  "enableSkillCommands": true,
+  "editorPaddingX": 0
 }
