@@ -75,6 +75,5 @@ python3 scripts/tests/test-sync-external-skills.py
 - [저장소 작업 지침](AGENTS.md)
 - [외부 스킬 관리·운영 절차](resources/external-skills.md)
 - [외부 스킬 사용 목록](resources/external-skills.json)
-- [외부 스킬 구현 계획과 검증 기록](docs/plans/external-skills.md)
 
 테스트는 임시 로컬 Git 저장소 사용. 사용자 전역 스킬 경로와 네트워크 변경 없음. 실제 upstream 설치·실행 성공을 보증하는 테스트는 아님.

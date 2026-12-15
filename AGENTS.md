@@ -61,9 +61,9 @@ scripts/            # 설치 및 검증 스크립트
 
 | 만드는 것 | 위치 | 예시 |
 |-----------|------|------|
-| 직접 관리하는 스킬 | `resources/skills/<category>/<name>/SKILL.md` | `skills/dev/grill-me-heavily/` |
+| 직접 관리하는 스킬 | `resources/skills/<category>/<name>/SKILL.md` | `skills/dev/me-docs-readability/` |
 | 외부 스킬 참조 | `resources/external-skills.json` | URL·브랜치·선택 스킬 경로만 등록 |
-| `/` 명령어의 실행 본문 | `resources/commands/<name>.md` | `commands/me-ladder-explain.md` |
+| `/` 명령어의 실행 본문 | `resources/commands/<name>.md` | `commands/me-flip-think.md` |
 | Pi 전용 명령 wrapper | `adapters/pi/commands/<name>.md` | thin wrapper, `Read resources/commands/<name>.md` |
 | Pi extension / theme | `runtime/pi/extensions/` 또는 `runtime/pi/themes/` | TypeScript 실행 코드 |
 | 외부 서비스 연동 구성 | `integrations/<service>/` | CLI Proxy API |
@@ -77,6 +77,7 @@ scripts/            # 설치 및 검증 스크립트
 3. **실행 코드와 프롬프트를 섞지 않는다.** TypeScript extension, theme, plugin은 `runtime/`에 둔다.
 4. **AGENTS.md는 인벤토리가 아니다.** 파일 수나 상세 목록은 적지 않는다. `scripts/check-resources`로 검증한다.
 5. **외부 스킬 원본은 upstream에 둔다.** 이 저장소에는 사용 목록만 기록하며 원본 복사·수정 없이 저장소 밖의 클론에 연결한다.
+6. **계획 문서는 완료 후 삭제한다.** 구현 과정에서 `docs/plans/` 등에 만든 계획·설계 문서는 작업 완료 시점에 지운다. 남길 가치가 있는 결정은 커밋 메시지나 코드의 문서 주석으로, 재사용 규칙은 `resources/references/`로 옮기고, 완료된 계획을 보관용으로 남기지 않는다.
 
 ---
 
