@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { buildModelsDevMetadataByOwner, buildProviderConfigs } from "./index.ts";
+import {
+  buildKapitsaContextByModel,
+  buildModelsDevMetadataByOwner,
+  buildProviderConfigs,
+} from "./index.ts";
 
 type BuiltProviders = ReturnType<typeof buildProviderConfigs>;
 
@@ -109,6 +113,49 @@ test("models with different owners resolve independently", () => {
   assert.equal(findModel(providers, "cp-openai", "openai/gpt-5.4").contextWindow, 272000);
   assert.equal(findModel(providers, "cp-deepseek", "deepseek/deepseek-v4-pro").contextWindow, 192000);
   assert.equal(findModel(providers, "cp-zai", "zai/glm-5.2").contextWindow, 128000);
+});
+
+// --- local engine (kapitsa) context window coverage ---
+
+test("kapitsa context_length wins over codex context_window for the kapitsa owner", () => {
+  const models = [{ id: "kapitsa/qwen3.6-35b-a3b", owned_by: "kapitsa" }];
+  const codex = new Map([["kapitsa/qwen3.6-35b-a3b", cw(272000)]]);
+  const kapitsa = new Map([["qwen3.6-35b-a3b", 131072]]);
+  const providers = buildProviderConfigs(baseConfig, models, {}, codex, new Map(), kapitsa);
+
+  assert.equal(findModel(providers, "cp-kapitsa", "kapitsa/qwen3.6-35b-a3b").contextWindow, 131072);
+});
+
+test("kapitsa context_length is not applied to another owner with the same raw id", () => {
+  const models = [{ id: "lmstudio/qwen3.6-35b-a3b", owned_by: "lmstudio" }];
+  const codex = new Map([["lmstudio/qwen3.6-35b-a3b", cw(272000)]]);
+  const kapitsa = new Map([["qwen3.6-35b-a3b", 131072]]);
+  const providers = buildProviderConfigs(baseConfig, models, {}, codex, new Map(), kapitsa);
+
+  assert.equal(findModel(providers, "cp-lmstudio", "lmstudio/qwen3.6-35b-a3b").contextWindow, 272000);
+});
+
+test("reasoning variant inherits the kapitsa context_length", () => {
+  const models = [{ id: "kapitsa/qwen3.6-35b-a3b", owned_by: "kapitsa" }];
+  const config = { ...baseConfig, reasoningVariants: { "qwen3.6-35b-a3b": ["high"] } };
+  const codex = new Map([["kapitsa/qwen3.6-35b-a3b", cw(272000)]]);
+  const kapitsa = new Map([["qwen3.6-35b-a3b", 131072]]);
+  const providers = buildProviderConfigs(config, models, {}, codex, new Map(), kapitsa);
+
+  assert.equal(findModel(providers, "cp-kapitsa", "kapitsa/qwen3.6-35b-a3b-high").contextWindow, 131072);
+});
+
+test("buildKapitsaContextByModel keeps only entries with a positive context_length", () => {
+  const payload = {
+    data: [
+      { id: "qwen3.6-35b-a3b", context_length: 131072 },
+      { id: "qwen3.5-4b:4bit" },
+      { id: "broken", context_length: 0 },
+      { id: 42, context_length: 4096 },
+    ],
+  };
+
+  assert.deepEqual([...buildKapitsaContextByModel(payload)], [["qwen3.6-35b-a3b", 131072]]);
 });
 
 // --- reasoning / thinkingLevelMap coverage ---

@@ -14,6 +14,7 @@ type CliproxyapiConfig = {
   managementKey?: string;
   reasoningVariants?: Record<string, ReasoningLevel[]>;
   lmStudioBaseURL?: string;
+  kapitsaBaseURL?: string;
 };
 
 type ProxyModel = {
@@ -120,6 +121,7 @@ const DEFAULT_CONFIG: CliproxyapiConfig = {
   baseURL: "http://localhost:8317/v1",
   apiKey: "dummy",
   lmStudioBaseURL: "http://127.0.0.1:1234",
+  kapitsaBaseURL: "http://127.0.0.1:8000",
 };
 
 const DEFAULT_CONFIG_PATH = join(homedir(), ".pi/agent/cliproxyapi-sync-config.jsonc");
@@ -135,8 +137,16 @@ export default async function cliproxyapiSync(pi: ExtensionAPI) {
     const models = await fetchModels(config);
     const codexInfoBySlug = await fetchCodexContextWindows(config);
     const lmStudioContextByModel = await fetchLmStudioContextWindows(config);
+    const kapitsaContextByModel = await fetchKapitsaContextWindows(config);
     const metadataByOwner = await fetchModelsDevMetadataByOwner(models);
-    const providers = buildProviderConfigs(config, models, metadataByOwner, codexInfoBySlug, lmStudioContextByModel);
+    const providers = buildProviderConfigs(
+      config,
+      models,
+      metadataByOwner,
+      codexInfoBySlug,
+      lmStudioContextByModel,
+      kapitsaContextByModel,
+    );
 
     for (const [providerName, providerConfig] of Object.entries(providers)) {
       pi.registerProvider(providerName, providerConfig);
@@ -162,6 +172,7 @@ export function buildProviderConfigs(
   metadataByOwner: ModelMetadataByOwner = {},
   codexInfoBySlug: Map<string, CodexModelInfo> = new Map(),
   lmStudioContextByModel: Map<string, number> = new Map(),
+  kapitsaContextByModel: Map<string, number> = new Map(),
 ): Record<string, ProviderConfig> {
   const providers: Record<string, ProviderConfig> = {};
   const seenModelIdsByProvider: Record<string, Set<string>> = {};
@@ -199,11 +210,13 @@ export function buildProviderConfigs(
 
       const visibleRawId = stripOwnedModelPrefix(owner, modelId);
       const resolvedContextWindow = resolveContextWindow({
+        owner,
         modelId,
         normalizedId,
         rawId,
         codexInfoBySlug,
         lmStudioContextByModel,
+        kapitsaContextByModel,
       });
       const reasoningLevels = resolveReasoningLevels({
         modelId,
@@ -335,6 +348,50 @@ async function fetchLmStudioContextWindows(config: CliproxyapiConfig): Promise<M
     console.warn(`[cliproxyapi-sync] LM Studio context sync skipped: ${message}`);
     return new Map();
   }
+}
+
+async function fetchKapitsaContextWindows(config: CliproxyapiConfig): Promise<Map<string, number>> {
+  const baseURL = config.kapitsaBaseURL ?? DEFAULT_CONFIG.kapitsaBaseURL ?? "http://127.0.0.1:8000";
+  try {
+    const url = `${normalizeBaseUrl(baseURL)}/v1/models`;
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`kapitsa models request failed: HTTP ${response.status}`);
+    }
+
+    const payload = (await response.json()) as unknown;
+    if (!isKapitsaModelsPayload(payload)) {
+      throw new Error("kapitsa models response does not contain a data array");
+    }
+
+    return buildKapitsaContextByModel(payload);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(`[cliproxyapi-sync] kapitsa context sync skipped: ${message}`);
+    return new Map();
+  }
+}
+
+type KapitsaModelEntry = { id?: unknown; context_length?: unknown };
+type KapitsaModelsPayload = { data?: KapitsaModelEntry[] };
+
+function isKapitsaModelsPayload(value: unknown): value is KapitsaModelsPayload {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    Array.isArray((value as KapitsaModelsPayload).data)
+  );
+}
+
+// Only the loaded model carries context_length: the value it was served with, not the model's maximum.
+export function buildKapitsaContextByModel(payload: KapitsaModelsPayload): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const entry of payload.data ?? []) {
+    const id = typeof entry.id === "string" ? entry.id : undefined;
+    const contextWindow = asPositiveInteger(entry.context_length);
+    if (id && contextWindow) map.set(id, contextWindow);
+  }
+  return map;
 }
 
 async function fetchModelsDevMetadataByOwner(models: ProxyModel[]): Promise<ModelMetadataByOwner> {
@@ -487,17 +544,24 @@ function stripReasoningSuffix(id: string): string {
 }
 
 function resolveContextWindow(args: {
+  owner: string;
   modelId: string;
   normalizedId: string;
   rawId: string;
   codexInfoBySlug: Map<string, CodexModelInfo>;
   lmStudioContextByModel: Map<string, number>;
+  kapitsaContextByModel: Map<string, number>;
 }): number {
   const strippedModelId = stripReasoningSuffix(args.modelId);
   const codexWindow = (key: string) => args.codexInfoBySlug.get(key)?.contextWindow;
+  const localWindow = (map: Map<string, number>) =>
+    asPositiveInteger(map.get(args.rawId)) ?? asPositiveInteger(map.get(strippedModelId));
+  // A local engine serves whatever context it was started with, which can be smaller than the
+  // catalog value the proxy reports from the model name.
+  const kapitsaWindow = args.owner === "kapitsa" ? localWindow(args.kapitsaContextByModel) : undefined;
   return (
-    asPositiveInteger(args.lmStudioContextByModel.get(args.rawId)) ??
-    asPositiveInteger(args.lmStudioContextByModel.get(strippedModelId)) ??
+    kapitsaWindow ??
+    localWindow(args.lmStudioContextByModel) ??
     asPositiveInteger(codexWindow(strippedModelId)) ??
     asPositiveInteger(codexWindow(args.normalizedId)) ??
     asPositiveInteger(codexWindow(args.rawId)) ??
