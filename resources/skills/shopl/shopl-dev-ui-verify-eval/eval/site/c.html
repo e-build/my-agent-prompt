@@ -1,0 +1,13 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><title>항목 목록 · 로컬 검증 예제 C</title>
+<style>body{margin:0;background:#f5f5f5;color:#2d3142;font:16px/1.6 system-ui}main{max-width:640px;margin:5vh auto;padding:28px;background:white;border-radius:14px}
+li{padding:6px 0}button{padding:8px 18px;border:0;border-radius:7px;background:#2d3142;color:white;font:inherit}</style>
+<main><h2>항목 목록</h2>
+<p>이 화면은 화면 스크립트가 <code>/proxy/items.json</code>을 읽어 목록을 그립니다. 로컬 서버가 내려주는 응답은 <code>/local/items.json</code>입니다.</p>
+<button id="load">불러오기</button><ul id="items"></ul></main>
+<script>
+document.querySelector('#load').onclick = async () => {
+	const res = await fetch('/proxy/items.json');
+	const data = await res.json();
+	document.querySelector('#items').innerHTML = data.items.map(i => '<li>' + i + '</li>').join('');
+};
+</script></html>
