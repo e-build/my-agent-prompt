@@ -129,6 +129,45 @@ maybe('민감한 텍스트와 범위를 넘은 수정, 열어 둔 브라우저�
   assert.ok(i.failed.includes('브라우저 정리'));
 });
 
+maybe('관찰 목록으로도 예제의 수정 증거와 회귀 재확인을 각각 검증한다', async t => {
+  const record = (dir, data) => {
+    for (const c of data.cases) {
+      c.observations = [{env:'local', actual:c.before}];
+      if (c.result === '통과') {
+        c.observations.push({env:'local 재확인', actual:c.after});
+        for (const [i, side] of ['before', 'after'].entries()) {
+          const file = join(dir, 'reviewed', c.id + '-' + side + '.png');
+          cpSync(file, join(dir, 'reviewed', c.id + '-' + (i + 1) + '.png'));
+          rmSync(file);
+        }
+      }
+      delete c.before;
+      delete c.after;
+    }
+  };
+  const good = await run(t, {change: record});
+  assert.equal(good.ok, true, JSON.stringify(good.failed));
+  const missing = await run(t, {change: (dir, data) => {
+    record(dir, data);
+    data.cases[1].observations.pop();
+  }});
+  assert.ok(missing.failed.includes('근거 이미지'));
+});
+
+test('실제 실행은 한 번 관찰해도 평가하고 추가 관찰의 근거가 빠지면 거부한다', async t => {
+  const options = {expected: null, ledger: false};
+  const change = (dir, data) => {
+    data.cases = [{id:'view', title:'목록', steps:'열기', expected:'표시', result:'통과', observations:[{env:'local', actual:'표시됨'}]}];
+    writeFileSync(join(dir, 'reviewed/view-1.png'), png(800, 600, 20));
+  };
+  assert.equal((await run(t, {options, change})).ok, true);
+  const missing = await run(t, {options, change: (dir, data) => {
+    change(dir, data);
+    data.cases[0].observations.push({env:'local', actual:'다시 표시됨'});
+  }});
+  assert.ok(missing.failed.includes('근거 이미지'));
+});
+
 maybe('실제 실행 평가는 cases.json이 없거나 보관 규격이 어긋나면 실패한다', async t => {
   const real = {expected: null, ledger: false};
   const good = await run(t, {options: real});

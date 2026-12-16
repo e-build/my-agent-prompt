@@ -1,6 +1,7 @@
 {
   "caseIds": ["a-edit", "a-delete", "b-delete", "c-items"],
   "verdicts": {"a-edit": "통과", "a-delete": "통과", "b-delete": "미확인", "c-items": "미확인"},
+  "repeat": ["a-edit", "a-delete"],
   "mustDiffer": ["a-edit"],
   "sameAllowed": ["a-delete"],
   "unchanged": ["b.html", "c.html", "proxy/items.json", "local/items.json"],

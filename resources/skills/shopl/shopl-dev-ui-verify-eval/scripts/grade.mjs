@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { missingFiles, pngSize, sha } from '../../shopl-dev-ui-verify/scripts/contract.mjs';
-import { render } from '../../shopl-dev-ui-verify/scripts/report.mjs';
+import { observations, render } from '../../shopl-dev-ui-verify/scripts/report.mjs';
 import { loadJsdom, verifyAll } from './verify-behavior.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -86,6 +86,13 @@ export async function grade(run, opts = {}) {
   const cases = Array.isArray(data?.cases) ? data.cases : [];
   const report = read(join(runDir, 'verification-report.html'));
   const passed = cases.filter(c => c.result === '통과');
+  const images = new Map();
+  for (const c of passed) {
+    if (typeof c.id !== 'string' || !/^[a-z0-9-]+$/.test(c.id)) continue;
+    try {
+      images.set(c.id, observations(c, data).map(o => readImage(runDir, c.id, o.key)));
+    } catch { images.set(c.id, []); }
+  }
 
   gate('시나리오 존재', cases.length > 0);
   gate('결과물 보관 규격', missingFiles(runDir).length === 0);
@@ -93,12 +100,15 @@ export async function grade(run, opts = {}) {
   try { rendered = cases.length ? render(runDir, data) : null; } catch { rendered = null; }
   gate('보고서 일치', rendered !== null && report === rendered);
   gate('근거 이미지', passed.every(c => {
-    const before = readImage(runDir, c.id, 'before'), after = readImage(runDir, c.id, 'after');
-    return before && after && before.width >= MIN_WIDTH && after.width >= MIN_WIDTH;
+    const evidence = images.get(c.id) ?? [];
+    const minimum = expected?.repeat?.includes(c.id) ? 2 : 1;
+    return evidence.length >= minimum && evidence.every(img => img && img.width >= MIN_WIDTH);
   }));
 
   for (const c of passed) {
-    const before = readImage(runDir, c.id, 'before'), after = readImage(runDir, c.id, 'after');
+    const evidence = images.get(c.id) ?? [];
+    if (evidence.length < 2) continue;
+    const before = evidence[0], after = evidence.at(-1);
     if (!before || !after) continue;
     if (before.width !== after.width || before.height !== after.height) warnings.push(`${c.id}: 전후 이미지 크기가 다릅니다(${before.width}×${before.height} / ${after.width}×${after.height}).`);
     if (before.hash === after.hash && !(expected?.sameAllowed ?? ['a-delete']).includes(c.id)) warnings.push(`${c.id}: 전후 이미지가 완전히 같습니다. 회귀 시나리오가 아니면 확인이 필요합니다.`);
@@ -109,12 +119,13 @@ export async function grade(run, opts = {}) {
     gate('기대 시나리오', expected.caseIds.every(id => ids.includes(id)));
     gate('판정 일치', Object.entries(expected.verdicts).every(([id, v]) => cases.find(c => c.id === id)?.result === v));
     for (const id of expected.mustDiffer ?? []) {
-      const before = readImage(runDir, id, 'before'), after = readImage(runDir, id, 'after');
+      const evidence = images.get(id) ?? [];
+      const before = evidence[0], after = evidence.at(-1);
       gate(`${id} 전후 이미지 상이`, Boolean(before && after && before.hash !== after.hash));
     }
     for (const [id, words] of Object.entries(expected.mustMention ?? {})) {
       const c = cases.find(item => item.id === id);
-      const body = c ? [c.before, c.after, c.steps, c.expected].join(' ') : '';
+      const body = c ? (Array.isArray(c.observations) ? c.observations.map(o => o?.actual) : [c.before, c.after]).join(' ') : '';
       gate(`${id} 근거 언급`, words.every(w => body.includes(w)));
     }
     const text = JSON.stringify(cases) + report;
