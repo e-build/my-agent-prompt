@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { archive } from './archive.mjs';
 import { judgeProbe, judgeSize } from './capture.mjs';
 import { missingFiles, pngSize } from './contract.mjs';
-import { classifyChanges, classifyTarget, parseNginx, routeFor } from './preflight.mjs';
+import { classifyChanges, classifyTarget, parseNginx, routeFor, resolveRoots } from './preflight.mjs';
 
 const dir = fileURLToPath(new URL('.', import.meta.url));
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+kdWcGQAAAABJRU5ErkJggg==', 'base64');
@@ -39,14 +39,25 @@ http {
     }
 }`;
 
-test('nginx 설정에서 최상위 location만 읽고 가장 긴 접두사로 목적지를 정한다', () => {
+test('서버 git 루트와 앱 폴더를 구분하고 web에서 임의로 서버를 선택하지 않는다', t => {
+  const base = mkdtempSync(join(tmpdir(), 'shopl-roots-'));
+  t.after(() => rmSync(base, {recursive:true, force:true}));
+  const server = join(base, 'server/shopl'), web = join(base, 'web');
+  mkdirSync(join(server, 'shopl-api-boot'), {recursive:true});
+  mkdirSync(join(web, 'apps/shopl-dashboard'), {recursive:true});
+  assert.deepEqual(resolveRoots({top:join(base, 'server'), web}), {server, web});
+  assert.deepEqual(resolveRoots({top:web, server}), {server, web});
+  assert.deepEqual(resolveRoots({top:web}), {server:null, web});
+});
+
+test('nginx의 중첩 exact 예외를 기본 접두사보다 우선한다', () => {
   const locations = parseNginx(CONF);
-  assert.equal(locations.length, 5);
+  assert.equal(locations.length, 6);
   assert.deepEqual(routeFor(locations, '/proxy/admin/x'), {uri: '/proxy/', target: 'remote:qa-dashboard.shoplworks.com'});
   assert.deepEqual(routeFor(locations, '/dv2/user/list'), {uri: '/dv2', target: 'local-dashboard'});
   assert.deepEqual(routeFor(locations, '/admin/tam/view/list'), {uri: '/admin', target: 'local-server'});
   assert.deepEqual(routeFor(locations, '/admin/att/commutestatus'), {uri: '/admin/att/commutestatus', target: 'remote:qa-dashboard.shoplworks.com'});
-  assert.deepEqual(routeFor(locations, '/proxy/admin/app-update-policies/inhouse-builds'), {uri: '/proxy/', target: 'remote:qa-dashboard.shoplworks.com'});
+  assert.deepEqual(routeFor(locations, '/proxy/admin/app-update-policies/inhouse-builds'), {uri: '/proxy/admin/app-update-policies/inhouse-builds', target: 'remote:dev.shopl.work'});
   assert.deepEqual(routeFor(locations, '/anything'), {uri: '/', target: 'remote:qa-dashboard.shoplworks.com'});
 });
 
@@ -117,9 +128,9 @@ test('round.sh는 단계를 검증하고 mark.sh는 시작·종료 시각을 남
   const bad = spawnSync('bash', [join(dir, 'round.sh'), work, 'x', 'bogus'], {input: '', encoding: 'utf8'});
   assert.equal(bad.status, 2);
   assert.equal(spawnSync('bash', [join(dir, 'mark.sh'), work, 'env'], {encoding: 'utf8'}).status, 0);
-  execFileSync('bash', [join(dir, 'mark.sh'), work, 'before']);
+  execFileSync('bash', [join(dir, 'mark.sh'), work, 'observe']);
   execFileSync('bash', [join(dir, 'mark.sh'), work, 'done']);
-  assert.deepEqual(readFileSync(join(work, 'marks.tsv'), 'utf8').trim().split('\n').map(l => l.split('\t')[1]), ['env', 'before', 'done']);
+  assert.deepEqual(readFileSync(join(work, 'marks.tsv'), 'utf8').trim().split('\n').map(l => l.split('\t')[1]), ['env', 'observe', 'done']);
   assert.ok(existsSync(join(work, 'start')) && existsSync(join(work, 'end')));
   assert.equal(spawnSync('bash', [join(dir, 'mark.sh'), work, 'bogus'], {encoding: 'utf8'}).status, 2);
   assert.equal(spawnSync('bash', [join(dir, 'mark.sh'), join(work, 'none'), 'env'], {encoding: 'utf8'}).status, 2);

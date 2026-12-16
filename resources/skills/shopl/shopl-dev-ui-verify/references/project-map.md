@@ -1,34 +1,40 @@
-# Shopl 프로젝트 지도 — 어느 저장소를 고치고 무엇을 참고하나
+# 화면에서 관련 코드까지
 
-2026-12-16 코드 기준. 경로·줄 번호가 달라졌으면 `preflight.mjs`와 현재 코드를 우선한다.
+시작점은 **현재 경로, 눈에 보이는 문구, 조작으로 발생한 요청 중 하나**다. URL은 단서일 뿐이다. 현재 화면을 그리는 저장소부터 보고, API 계약·이동·iframe 경계를 넘을 때만 상대 저장소를 연다. 참고와 수정 권한은 별개다. 각 저장소의 `AGENTS.md`와 대상 하위 규칙(`AGENTS.override.md` 포함)을 따른다.
 
-## 저장소
+## JSP
 
-| 저장소 | 역할 | 규칙 문서 |
-|---|---|---|
-| `shopl-server/shopl` (이 체크아웃은 `shopl-server-sub`에도 있다) | Spring Boot 8080. JSP 화면 + `@RestController` API + 정적 css/js | `shopl/AGENTS.md`, `docs/conventions/*` |
-| `shopl-web-workspace` | React(pnpm 모노레포). `apps/shopl-dashboard`가 `/dv2`, `apps/backoffice`가 `/backoffice` | 저장소 `AGENTS.md`, `apps/shopl-dashboard/AGENTS.md` |
+서버 체크아웃의 `shopl/` 기준. `shopl-server`와 `shopl-server-sub`는 별개다.
 
-- 서버 저장소 안에는 프론트 빌드가 없다. gradle에 node 플러그인도 없다.
-- `shopl-server`와 `shopl-server-sub`는 **서로 다른 체크아웃**이다. 8080에 떠 있는 서버가 어느 쪽인지 `preflight`로 확인한다.
-- web-workspace 작업은 팀 규칙을 따른다: `tasks/<티켓>/` 산출물, 다국어는 `language.ko.ts` 재사용(없으면 `TEMP__` 임시키, 남아 있으면 push 거부), `packages/ui-kit`·`packages/shopl-*` 같은 공용 패키지는 사용자 승인 없이 수정하지 않는다. 그 저장소에서 세션을 시작하는 것이 원칙이다.
+```sh
+W=shopl-api-boot/src/main/webapp/WEB-INF
+A=shopl-api-boot/src/main/resources/static
+J=api/src/main/java/com/planetory/io/feature
+```
 
-## 작업 유형 판단
+| 단서 | 좁혀 가는 순서 |
+|---|---|
+| 메뉴명·화면 이동 | `$W/jsp-layout/nav.jsp`에서 URL 조각 → 링크·폼·이동 함수. 클릭이 POST라면 URL 직접 열기로 대체하지 않는다. |
+| `/admin/tam/view/target/detail` | `rg -n 'Mapping|return "tam/' "$J/tam/controller/WebTamViewController.java"` → 클래스 `/admin/tam/view` + 메서드 `/target/detail` → `tam/detailTargetView` → `$W/view/tam/detailTargetView.jsp`. 전체 URL이 한 문자열로 없을 수 있다. |
+| 팝업·체크박스·클릭 | `rg -n 'jsp:include|/js/jsp/' "$W/view/tam/detailTargetView.jsp"` → `segmentWeightListView.jsp` → `popup/segmentFilterView.jsp`. 이벤트 함수·요소 ID로 해당 폴더와 `$A/js/jsp/tam`만 검색한다. 스타일은 `$A/css/jsp/tam`. |
+| 목록·저장 요청 | Network에서 확인한 경로 끝부분 → 해당 도메인의 controller 매핑. 레거시 `api/src/main/{java,kotlin}`에서 못 찾을 때만 `shopl-api/api-*/src/main`의 해당 도메인으로 넓힌다. |
 
-URL은 힌트일 뿐이다. 판매목표 상세(`/admin/tam/view/target/detail`)는 JSP 화면이고 그 화면이 부르는 `/admin/tam/card/segment/weight/*`는 서버 API다. React도 같은 JSP URL로 이동한다(`GoalView.tsx`, `pageUrl.ts`). 변경 파일로 판단하고 `preflight.mjs`가 같은 규칙으로 추정한다.
+`tam`은 판매목표 예시다. 다른 기능은 URL 또는 뷰 이름에서 도메인을 바꾼다. JSP 내 다국어는 화면 원문보다 메시지 키·DOM id가 유용하다. `nav.jsp`의 AI 툴박스처럼 외곽은 JSP, 내부는 `/dv2/connector/shopl-ai` React iframe일 수도 있다. 열기 문제와 내부 기능 문제를 구별한다.
 
-| 유형 | 수정 | 참고만 | 확인할 것 |
-|---|---|---|---|
-| `JSP_UI` | server `WEB-INF/view`, `jsp-layout`, `static/js·css` | 그 화면이 부르는 API | JSP 응답이 로컬 서버에서 오는지 |
-| `API` | server `@RestController`, mapper | web `packages/shopl-api` 타입 | 요청이 로컬 서버를 거치는지 |
-| `REACT_UI` | web `apps/*/src` | server API 계약(`/api-docs/2_Dashboard`) | 화면(Vite)과 API(`/proxy/`) 목적지 |
-| `MIXED` | 양쪽 각각 | 상대 저장소 호출부 | 위 둘 모두. 저장소별 브랜치 |
+## React
 
-- API가 React 화면에 영향을 주면 React 쪽을 **참고**한다. 수정 권한은 별개다. 승인 없이 상대 저장소를 고치지 않는다.
-- 새 API를 React가 쓰려면 web `packages/shopl-api`에서 `openapi:refresh*`를 실행해야 한다. 실행 여부는 사용자에게 묻는다(그 저장소 규칙).
-- JSP 안에 React 섬이 있다: `nav.jsp`의 shopl AI 툴박스는 외곽이 JSP, 안쪽이 `/dv2/connector/shopl-ai` iframe. 부모·자식 화면을 모두 본다.
-- JSP 메뉴가 `/dv2/...`로 이동한다(`nav.jsp`). JSP↔React 이동은 세션 쿠키를 공유하므로 같은 오리진(`localhost:80`)에서만 확인된다.
+`shopl-web-workspace` 기준. `/dv2`는 **버전 2 코드만을 뜻하지 않는다**. 경로 상수와 라우터의 import가 실제 구현을 결정한다.
 
-## 서버가 React를 직접 서빙하는 경로
+```sh
+D=apps/shopl-dashboard/src
+rg -n -F 'user/list/view' "$D/version2/shared/constants/pageUrl.ts"
+rg -n 'URL\.구성원_관리\b|import UserManagementStatusPage' "$D/version1/pages/Main.tsx"
+```
 
-`WebMvcConfiguration`이 `/_dv2/**`를 `file:${io.dir.v2.resources}/`에서 읽고 `/dv2/**`를 `/_dv2/index.html`로 포워드한다(`/backoffice`도 같은 방식). 이 경로용 빌드가 `pnpm --filter shopl-dashboard build:loc-server`(vite base `/_dv2`)다. 설정 값이 가리키는 폴더에 `index.html`이 없으면 쓸 수 없다. `preflight`가 확인한다.
+- `/dv2/user/list/view` → 접두사와 쿼리 제거 → `구성원_관리` → `UserManagementStatusPage` → `version1/pages/user/userManagement/status/`. 상세는 `user/info/:userId` → `구성원_상세` → `version2/pages/user/UserInfoPage`. 동적 ID는 제외하고 고정 경로만 검색한다.
+- 전역 로그인·리다이렉트·예외 경로는 `src/Router.tsx`의 `routeMain`부터, 메뉴 권한은 실제 guard와 `version2/shared/constants/routeRolePolicy.ts`를 본다. `backoffice`는 별도 앱 `apps/backoffice/src/app/router.tsx` → `pages/`로 시작한다.
+- 버튼·팝업은 페이지가 import한 자식과 핸들러만 따라간다. v1은 `views`, `components`, `hooks`, `apis`가 후보이고 v2는 `widgets`, `features`, `entities`, `shared`가 후보다. 번역문은 해당 앱의 키부터, 생성 타입·빌드 산출물은 처음부터 검색하지 않는다.
+- 네트워크는 조작 직후 요청 → 해당 컴포넌트의 query/mutation → API 함수 → 실제 client 순으로 확인한다. `@shopl/api` 타입은 `packages/shopl-api`, 서버 계약은 `2_Dashboard`가 단서다. 타입만 보고 목적지를 단정하거나 OpenAPI 재생성·공용 패키지 수정을 하지 않는다.
+- React에서 판매목표로 이동하는 링크는 `version1/views/home/goal/GoalView.tsx`와 `pageUrl.ts`가 단서지만 도착 화면은 JSP다. 이동이 끝나면 최종 경로·문서·프레임 기준으로 다시 판단한다.
+
+검색 결과는 경로 목록이나 매칭 줄부터 읽고 필요한 함수만 확장한다. 화면 결과로 이미 답할 수 있으면 코드 탐색을 멈춘다.

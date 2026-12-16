@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +17,26 @@ function sample(t) {
   const data = {title:'샘플 <script>alert(1)</script>', beforeEnv:'local v1', afterEnv:'local v2', cases:[item]};
   return {dir, item, data};
 }
+
+test('한 번 관찰하면 한 장, 재확인하면 관찰마다 검수본을 요구한다', t => {
+  const {dir, data, item} = sample(t);
+  delete item.before;
+  delete item.after;
+  item.observations = [{env: 'local', actual: '항목 A 표시'}];
+  const add = n => writeFileSync(join(dir, 'reviewed/edit-' + n + '.png'), readFileSync(join(dir, 'reviewed/edit-before.png')));
+  assert.throws(() => render(dir, data), /근거 누락/);
+  add(1);
+  const html = render(dir, data);
+  assert.match(html, /항목 A 표시/);
+  assert.doesNotMatch(html, /수정 전|수정 후/);
+  assert.equal(html.match(/data:image/g).length, 1);
+  item.observations.push({env: 'local 재진입', actual: '유지됨'});
+  assert.throws(() => render(dir, data), /edit-2/);
+  add(2);
+  assert.equal(render(dir, data).match(/data:image/g).length, 2);
+  item.observations = [];
+  assert.throws(() => render(dir, data), /관찰/);
+});
 
 test('검수한 두 이미지를 내장하고 설명을 이스케이프한다', t => {
   const {dir, data} = sample(t);

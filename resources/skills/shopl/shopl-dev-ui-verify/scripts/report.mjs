@@ -21,6 +21,16 @@ function image(dir, item, side) {
   return `<img src="data:image/png;base64,${png.toString('base64')}" alt="${item.id} ${side}">`;
 }
 
+export function observations(item, data) {
+  if (item.observations === undefined) {
+    return ['before', 'after'].map(key => ({
+      key, label: key === 'before' ? '수정 전' : '수정 후', env: data[key+'Env'], actual: item[key],
+    }));
+  }
+  if (!Array.isArray(item.observations) || !item.observations.length) throw Error('관찰 기록이 없습니다.');
+  return item.observations.map(({env, actual}, i) => ({key: String(i + 1), label: '관찰 ' + (i + 1), env, actual}));
+}
+
 export function render(dir, data) {
   const statuses = ['통과', '실패', '미확인'];
   const ids = new Set();
@@ -29,10 +39,10 @@ export function render(dir, data) {
     if (typeof item.id !== 'string' || !/^[a-z0-9-]+$/.test(item.id) || ids.has(item.id)) throw Error('시나리오 ID 확인 필요');
     ids.add(item.id);
     if (!statuses.includes(item.result)) throw Error('판정 확인 필요');
-    const pair = ['before', 'after'].map(side => `<section><h3>${side === 'before' ? '수정 전' : '수정 후'} · ${text(data[side+'Env'])}</h3>
-      <p>${text(item[side])}</p>${image(dir, item, side)}</section>`).join('');
+    const sections = observations(item, data).map(({key, label, env, actual}) => `<section><h3>${label} · ${text(env)}</h3>
+      <p>${text(actual)}</p>${image(dir, item, key)}</section>`).join('');
     return `<details open><summary><b class="s${statuses.indexOf(item.result)}">${item.result}</b> ${text(item.title)}</summary>
-      <p>절차 · ${text(item.steps)}<br>기대 · ${text(item.expected)}</p><div>${pair}</div></details>`;
+      <p>절차 · ${text(item.steps)}<br>기대 · ${text(item.expected)}</p><div>${sections}</div></details>`;
   });
   const counts = statuses.map(s => `${s} ${data.cases.filter(c => c.result === s).length}`).join('　');
   return `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

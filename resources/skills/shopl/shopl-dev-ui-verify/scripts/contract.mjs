@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 // 검증 실행 폴더의 보관 규격. archive.mjs가 복사하고 평가 스킬의 grade.mjs가 같은 목록으로 검사한다.
 export const REQUIRED = ['cases.json', 'verification-report.html', 'metrics/rounds.tsv', 'reviewed', 'start', 'end'];
-export const STAGES = ['env', 'before', 'impl', 'after', 'report', 'handoff', 'other'];
+export const STAGES = ['env', 'observe', 'before', 'impl', 'after', 'report', 'handoff', 'other'];
 
 const SIGNATURE = '89504e470d0a1a0a';
 
