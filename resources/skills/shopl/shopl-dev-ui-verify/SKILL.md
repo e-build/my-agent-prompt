@@ -33,7 +33,7 @@ description: Shopl 화면 변경을 구현하기 전에 ego lite로 문제를 �
 5. `~/.agents/skills/ego-browser/SKILL.md`를 읽고 `ego-browser skill`을 실행한다. 한 작업에 한 TaskSpace, 절대 경로, 사용자 탭은 닫지 않는다. 모든 라운드는 단계를 붙여 실행한다: `bash $S/scripts/round.sh "$run/metrics" "<목적>" <env|before|impl|after|report|handoff> <<'JS' … JS`. 단계가 바뀌면 `bash $S/scripts/mark.sh "$run" <before|impl|after|report|wait>`로 시각을 남긴다(사용자 응답을 기다리는 동안은 `wait`).
 6. 첫 라운드에서 `probe`로 화면 상태를 확인한다:
    ```js
-   const {probe, capture} = await import('/Users/<나>/.agents/skills/shopl-dev-ui-verify/scripts/capture.mjs');
+   const {probe, capture} = await import(process.env.HOME + '/.agents/skills/shopl-dev-ui-verify/scripts/capture.mjs');
    await probe(page, '<run>/raw/probe.png');
    ```
    `handoff: true`(창 폭 800px 미만, 첫 캡처 3초 초과, 숨김 상태)면 재시도하지 않는다. 사용자에게 ego lite 창을 다른 창에 가리지 않게 보이게 해 달라고 인계하고 멈춘다. `sizeOk: false`면 캡처가 화면 일부만 담긴 것이므로 증거로 쓰지 않는다.
